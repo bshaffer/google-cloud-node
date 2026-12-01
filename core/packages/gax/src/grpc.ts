@@ -28,6 +28,7 @@ import objectHash from 'object-hash';
 
 import * as gax from './gax';
 import {setSettingsDefaultDomain} from './observability/contextUtil';
+import {resolveUniverseDomain} from './util';
 import {ClientOptions} from '@grpc/grpc-js/build/src/client';
 
 const googleProtoFilesDir = path.join(__dirname, '..', '..', 'build', 'protos');
@@ -53,6 +54,7 @@ export interface GrpcClientOptions extends GoogleAuthOptions {
   httpRules?: Array<google.api.IHttpRule>;
   numericEnums?: boolean;
   universeDomain?: string;
+  universe_domain?: string;
   servicePath?: string;
   apiEndpoint?: string;
   port?: number | string;
@@ -129,6 +131,7 @@ export interface ClientStubOptions {
   cert?: string;
   key?: string;
   universeDomain?: string;
+  universe_domain?: string;
 }
 
 export class ClientStub extends grpc.Client {
@@ -480,28 +483,29 @@ export class GrpcClient {
       'grpc.channelFactoryOverride',
       'grpc.gcpApiConfig',
     ];
+    const universeDomain = resolveUniverseDomain(
+      options.universeDomain,
+      options.universe_domain,
+    );
     const [cert, key] = await this._detectClientCertificate(
       options,
-      options.universeDomain,
+      universeDomain,
     );
     const servicePath = this._mtlsServicePath(
       options.servicePath,
       customServicePath,
       cert && key,
+      universeDomain,
     );
     const opts = Object.assign({}, options, {cert, key, servicePath});
     const serviceAddress = servicePath + ':' + opts.port;
-    if (!options.universeDomain) {
-      options.universeDomain = 'googleapis.com';
-    }
-    if (options.universeDomain) {
-      const universeFromAuth = await this.auth.getUniverseDomain();
-      if (universeFromAuth && options.universeDomain !== universeFromAuth) {
-        throw new Error(
-          `The configured universe domain (${options.universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
-            "If you haven't configured the universe domain explicitly, googleapis.com is the default.",
-        );
-      }
+    options.universeDomain = universeDomain;
+    const universeFromAuth = await this.auth.getUniverseDomain();
+    if (universeFromAuth && universeDomain !== universeFromAuth) {
+      throw new Error(
+        `The configured universe domain (${universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
+          "If you haven't configured the universe domain explicitly, googleapis.com is the default.",
+      );
     }
     const creds = await this._getCredentials(opts);
     const grpcOptions: ClientOptions = {};
@@ -606,10 +610,15 @@ export class GrpcClient {
     servicePath: string | undefined,
     customServicePath: boolean | undefined,
     hasCertificate: boolean,
+    universeDomain?: string,
   ): string | undefined {
     // If user provides a custom service path, return the current service
     // path and do not attempt to add mtls subdomain:
     if (customServicePath || !servicePath) return servicePath;
+    // mTLS endpoint rewriting only applies to the default universe domain.
+    if (universeDomain && universeDomain !== 'googleapis.com') {
+      return servicePath;
+    }
     if (
       typeof process !== 'undefined' &&
       process?.env?.GOOGLE_API_USE_MTLS_ENDPOINT === 'never'

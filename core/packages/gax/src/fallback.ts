@@ -32,7 +32,11 @@ import * as fallbackRest from './fallbackRest';
 import {isNodeJS} from './featureDetection';
 import {generateServiceStub} from './fallbackServiceStub';
 import {StreamType} from './streamingCalls/streaming';
-import {toLowerCamelCase} from './util';
+import {
+  isIgnoredUniverseClient,
+  resolveUniverseDomain,
+  toLowerCamelCase,
+} from './util';
 import {google} from '../protos/http';
 import * as IamProtos from '../protos/iam_service';
 import * as LocationProtos from '../protos/locations';
@@ -149,9 +153,16 @@ export class GrpcClient {
     } else if ('authClient' in options) {
       this.auth = options.authClient;
     } else {
+      const authOptions = {...options};
+      // Remove universeDomain before constructing GoogleAuth; otherwise GoogleAuth
+      // copies it into clientOptions and overrides the credential's own
+      // universeDomain, making validation a no-op.
+      if ('universeDomain' in authOptions) {
+        delete authOptions.universeDomain;
+      }
       this.auth = new GoogleAuth({
         authClient: options.auth,
-        ...options,
+        ...authOptions,
       });
     }
 
@@ -357,14 +368,16 @@ export class GrpcClient {
     if (!this.authClient) {
       throw new Error('No authentication was provided');
     }
-    if (!opts.universeDomain) {
-      opts.universeDomain = 'googleapis.com';
-    }
-    if (opts.universeDomain) {
+    const universeDomain = resolveUniverseDomain(
+      opts.universeDomain,
+      opts.universe_domain,
+    );
+    opts.universeDomain = universeDomain;
+    if (!isIgnoredUniverseClient(this.authClient)) {
       const universeFromAuth = this.authClient.universeDomain;
-      if (universeFromAuth && opts.universeDomain !== universeFromAuth) {
+      if (universeFromAuth && universeDomain !== universeFromAuth) {
         throw new Error(
-          `The configured universe domain (${opts.universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
+          `The configured universe domain (${universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
             "If you haven't configured the universe domain explicitly, googleapis.com is the default.",
         );
       }

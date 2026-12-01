@@ -28,6 +28,7 @@ import objectHash from 'object-hash';
 
 import * as gax from './gax';
 import {setSettingsDefaultDomain} from './observability/contextUtil';
+import {isIgnoredUniverseClient, resolveUniverseDomain} from './util';
 import {ClientOptions} from '@grpc/grpc-js/build/src/client';
 
 const googleProtoFilesDir = path.join(__dirname, '..', '..', 'build', 'protos');
@@ -53,6 +54,7 @@ export interface GrpcClientOptions extends GoogleAuthOptions {
   httpRules?: Array<google.api.IHttpRule>;
   numericEnums?: boolean;
   universeDomain?: string;
+  universe_domain?: string;
   servicePath?: string;
   apiEndpoint?: string;
   port?: number | string;
@@ -129,6 +131,7 @@ export interface ClientStubOptions {
   cert?: string;
   key?: string;
   universeDomain?: string;
+  universe_domain?: string;
 }
 
 export class ClientStub extends grpc.Client {
@@ -197,7 +200,16 @@ export class GrpcClient {
    * @constructor
    */
   constructor(options: GrpcClientOptions = {}) {
-    this.auth = options.auth || new GoogleAuth(options);
+    if (options.auth) {
+      this.auth = options.auth;
+    } else {
+      const authOptions = {...options};
+      // Remove universeDomain before constructing GoogleAuth; otherwise GoogleAuth
+      // copies it into clientOptions and getUniverseDomain() returns the client's
+      // own configured value instead of the credential's, making validation a no-op.
+      delete authOptions.universeDomain;
+      this.auth = new GoogleAuth(authOptions);
+    }
     this.fallback = false;
     this._servicePath = options.servicePath || options.apiEndpoint;
     this._port =
@@ -480,9 +492,13 @@ export class GrpcClient {
       'grpc.channelFactoryOverride',
       'grpc.gcpApiConfig',
     ];
+    const universeDomain = resolveUniverseDomain(
+      options.universeDomain,
+      options.universe_domain,
+    );
     const [cert, key] = await this._detectClientCertificate(
       options,
-      options.universeDomain,
+      universeDomain,
     );
     const servicePath = this._mtlsServicePath(
       options.servicePath,
@@ -491,14 +507,13 @@ export class GrpcClient {
     );
     const opts = Object.assign({}, options, {cert, key, servicePath});
     const serviceAddress = servicePath + ':' + opts.port;
-    if (!options.universeDomain) {
-      options.universeDomain = 'googleapis.com';
-    }
-    if (options.universeDomain) {
+    options.universeDomain = universeDomain;
+    // When sslCreds is supplied directly, _getCredentials() bypasses this.auth.
+    if (!opts.sslCreds && !(await shouldSkipUniverseValidation(this.auth))) {
       const universeFromAuth = await this.auth.getUniverseDomain();
-      if (universeFromAuth && options.universeDomain !== universeFromAuth) {
+      if (universeFromAuth && universeDomain !== universeFromAuth) {
         throw new Error(
-          `The configured universe domain (${options.universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
+          `The configured universe domain (${universeDomain}) does not match the universe domain found in the credentials (${universeFromAuth}). ` +
             "If you haven't configured the universe domain explicitly, googleapis.com is the default.",
         );
       }
@@ -682,5 +697,21 @@ export class GoogleProtoFilesRoot extends protobuf.Root {
       throw new Error('The include `' + includePath + '` was not found.');
     }
     return path.join(current, includePath);
+  }
+}
+
+async function shouldSkipUniverseValidation(
+  auth: GoogleAuth,
+): Promise<boolean> {
+  if (typeof auth.getClient !== 'function') {
+    return false;
+  }
+  try {
+    return isIgnoredUniverseClient(await auth.getClient());
+  } catch {
+    // Skip validation when no credentials can be loaded (e.g., emulators or
+    // missing ADC) so credential creation surfaces the ADC error instead of
+    // throwing a misleading universe mismatch.
+    return true;
   }
 }

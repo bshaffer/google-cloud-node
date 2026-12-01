@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+import {
+  Compute,
+  DEFAULT_UNIVERSE,
+  PassThroughClient,
+} from 'google-auth-library';
+
 const PROTO_TYPE_PREFIX = 'type.googleapis.com/';
 const NUM_OF_PARTS_IN_PROTO_TYPE_NAME = 2;
 
@@ -177,3 +183,57 @@ export const ignoredClientHeaderTokens = [
   'gapic',
   'gccl',
 ];
+
+/**
+ * Resolves the configured universe domain from explicit options, the
+ * `GOOGLE_CLOUD_UNIVERSE_DOMAIN` environment variable, or `DEFAULT_UNIVERSE`.
+ */
+export function resolveUniverseDomain(
+  universeDomain?: string,
+  universeDomainSnake?: string,
+): string {
+  if (
+    universeDomain !== undefined &&
+    universeDomainSnake !== undefined &&
+    universeDomain !== universeDomainSnake
+  ) {
+    throw new Error(
+      'Please set either universe_domain or universeDomain, but not both.',
+    );
+  }
+  if (universeDomain !== undefined) {
+    return universeDomain;
+  }
+  if (universeDomainSnake !== undefined) {
+    return universeDomainSnake;
+  }
+  const envUniverseDomain =
+    typeof process === 'object' && typeof process.env === 'object'
+      ? process.env['GOOGLE_CLOUD_UNIVERSE_DOMAIN']
+      : undefined;
+  // Treat an empty GOOGLE_CLOUD_UNIVERSE_DOMAIN env var as unset, while
+  // keeping an explicit empty universeDomain option so validation catches it.
+  if (envUniverseDomain) {
+    return envUniverseDomain;
+  }
+  return DEFAULT_UNIVERSE;
+}
+
+/**
+ * Returns true for auth clients whose universe domain should not be validated
+ * during stub creation.
+ */
+export function isIgnoredUniverseClient(client: unknown): boolean {
+  // Skip validation for Compute (metadata server credentials) and
+  // PassThroughClient (unauthenticated requests carrying no credentials).
+  // Also check constructor.name in case a separate copy of
+  // google-auth-library is installed.
+  return (
+    client instanceof Compute ||
+    client instanceof PassThroughClient ||
+    (typeof client === 'object' &&
+      client !== null &&
+      (client.constructor?.name === 'Compute' ||
+        client.constructor?.name === 'PassThroughClient'))
+  );
+}

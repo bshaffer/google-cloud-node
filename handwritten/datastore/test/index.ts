@@ -170,6 +170,8 @@ async.each(
       const NAMESPACE = 'namespace';
 
       const DATASTORE_PROJECT_ID_CACHED = process.env.DATASTORE_PROJECT_ID;
+      const GOOGLE_CLOUD_UNIVERSE_DOMAIN_CACHED =
+        process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN;
 
       const DEFAULT_OPTIONS = {
         projectId: PROJECT_ID,
@@ -221,6 +223,12 @@ async.each(
           process.env.DATASTORE_PROJECT_ID = DATASTORE_PROJECT_ID_CACHED;
         } else {
           delete process.env.DATASTORE_PROJECT_ID;
+        }
+        if (typeof GOOGLE_CLOUD_UNIVERSE_DOMAIN_CACHED === 'string') {
+          process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN =
+            GOOGLE_CLOUD_UNIVERSE_DOMAIN_CACHED;
+        } else {
+          delete process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN;
         }
       });
 
@@ -302,9 +310,9 @@ async.each(
                 libName: 'gccl',
                 libVersion: require('../../package.json').version,
                 scopes: v1.DatastoreClient.scopes,
-                servicePath: datastore.baseUrl_,
                 port: 443,
                 projectId: undefined,
+                universeDomain: 'googleapis.com',
               },
               options,
             ),
@@ -476,6 +484,101 @@ async.each(
 
           const datastore = new Datastore({});
           assert.strictEqual(datastore.auth, fakeGoogleAuthInstance);
+        });
+
+        describe('universeDomain', () => {
+          it('should derive baseUrl from options.universeDomain without setting servicePath', () => {
+            const datastore = new Datastore({
+              universeDomain: 'example.com',
+            });
+
+            assert.strictEqual(
+              datastore.defaultBaseUrl_,
+              'datastore.example.com',
+            );
+            assert.strictEqual(datastore.baseUrl_, 'datastore.example.com');
+            assert.strictEqual(datastore.options.universeDomain, 'example.com');
+            assert.strictEqual('servicePath' in datastore.options, false);
+          });
+
+          it('should use GOOGLE_CLOUD_UNIVERSE_DOMAIN when option is unset', () => {
+            process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN = 'env.example.com';
+
+            const datastore = new Datastore({});
+
+            assert.strictEqual(
+              datastore.defaultBaseUrl_,
+              'datastore.env.example.com',
+            );
+            assert.strictEqual(
+              datastore.options.universeDomain,
+              'env.example.com',
+            );
+            assert.strictEqual('servicePath' in datastore.options, false);
+          });
+
+          it('should treat empty GOOGLE_CLOUD_UNIVERSE_DOMAIN as unset', () => {
+            process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN = '';
+
+            const datastore = new Datastore({});
+
+            assert.strictEqual(
+              datastore.defaultBaseUrl_,
+              'datastore.googleapis.com',
+            );
+            assert.strictEqual(
+              datastore.options.universeDomain,
+              'googleapis.com',
+            );
+          });
+
+          it('should throw when options.universeDomain is empty', () => {
+            assert.throws(
+              () => new Datastore({universeDomain: ''}),
+              /universe domain cannot be an empty string/i,
+            );
+          });
+
+          it('should keep servicePath when apiEndpoint is set alongside universeDomain', () => {
+            const datastore = new Datastore({
+              universeDomain: 'example.com',
+              apiEndpoint: 'https://custom.example.com:8443',
+            });
+
+            assert.strictEqual(
+              datastore.defaultBaseUrl_,
+              'datastore.example.com',
+            );
+            const opts = datastore.options as Record<string, unknown>;
+            assert.strictEqual(opts.servicePath, 'custom.example.com');
+            assert.strictEqual(opts.port, 8443);
+            assert.strictEqual(datastore.options.universeDomain, 'example.com');
+          });
+
+          it('should strip universeDomain when constructing GoogleAuth', () => {
+            let receivedAuthOptions: Record<string, unknown> | undefined;
+            googleAuthOverride = (opts: Record<string, unknown>) => {
+              receivedAuthOptions = opts;
+              return {};
+            };
+
+            new Datastore({universeDomain: 'example.com'});
+
+            assert.ok(receivedAuthOptions);
+            assert.strictEqual('universeDomain' in receivedAuthOptions!, false);
+          });
+
+          it('should let the GAPIC client derive its endpoint from universeDomain', () => {
+            const datastore = new OriginalDatastore({
+              universeDomain: 'example.com',
+            });
+            const gapicClient = new v1.DatastoreClient(datastore.options);
+
+            assert.strictEqual(
+              gapicClient.apiEndpoint,
+              'datastore.example.com',
+            );
+          });
         });
       });
 

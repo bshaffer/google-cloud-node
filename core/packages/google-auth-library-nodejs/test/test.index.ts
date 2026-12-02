@@ -22,6 +22,7 @@ describe('index', () => {
   });
 
   it('should export all the things', () => {
+    assert(gal.ApiKeyClient);
     assert(gal.CodeChallengeMethod);
     assert(gal.Compute);
     assert(gal.IAMAuth);

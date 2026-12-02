@@ -385,6 +385,8 @@ export class JWT extends OAuth2Client implements IdTokenProvider {
 
   /**
    * Creates a JWT credentials instance using an API Key for authentication.
+   *
+   * @deprecated Use {@link ApiKeyClient} instead (`new ApiKeyClient({apiKey})`).
    * @param apiKey The API Key in string form.
    */
   fromAPIKey(apiKey: string): void {

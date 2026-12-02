@@ -1001,6 +1001,7 @@ export class GoogleAuth<T extends AuthClient = AuthClient> {
    * Create a credentials instance using the given API key string.
    * The created client is not cached. In order to create and cache it use the {@link GoogleAuth.getClient `getClient`} method after first providing an {@link GoogleAuth.apiKey `apiKey`}.
    *
+   * @deprecated Use {@link ApiKeyClient} instead (`new ApiKeyClient({apiKey})`).
    * @param apiKey The API key string
    * @param options An optional options object.
    * @returns A JWT loaded from the key

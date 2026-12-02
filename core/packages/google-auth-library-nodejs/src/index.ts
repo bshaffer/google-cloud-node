@@ -19,6 +19,7 @@ export * as gcpMetadata from 'gcp-metadata';
 export * as gaxios from 'gaxios';
 
 import {AuthClient} from './auth/authclient';
+export {ApiKeyClient, ApiKeyClientOptions} from './auth/apikeyclient';
 export {AuthClient, DEFAULT_UNIVERSE} from './auth/authclient';
 export {Compute, ComputeOptions} from './auth/computeclient';
 export {

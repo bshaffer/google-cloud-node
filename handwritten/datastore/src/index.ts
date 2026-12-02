@@ -498,7 +498,14 @@ class Datastore extends DatastoreRequest {
 
     options.projectId = options.projectId || process.env.DATASTORE_PROJECT_ID;
 
-    this.defaultBaseUrl_ = 'datastore.googleapis.com';
+    const universeDomain =
+      options.universeDomain ??
+      (process.env.GOOGLE_CLOUD_UNIVERSE_DOMAIN || 'googleapis.com');
+    if (universeDomain === '') {
+      throw new Error('The universe domain cannot be an empty string.');
+    }
+
+    this.defaultBaseUrl_ = `datastore.${universeDomain}`;
     this.determineBaseUrl_(options.apiEndpoint);
 
     const scopes: string[] = Array.from(
@@ -513,10 +520,11 @@ class Datastore extends DatastoreRequest {
         libName: 'gccl',
         libVersion: require('../../package.json').version,
         scopes,
-        servicePath: this.baseUrl_,
+        ...(this.customEndpoint_ ? {servicePath: this.baseUrl_} : {}),
         port: typeof this.port_ === 'number' ? this.port_ : 443,
       },
       options,
+      {universeDomain},
     );
     const isUsingLocalhost =
       this.baseUrl_ &&
@@ -529,7 +537,12 @@ class Datastore extends DatastoreRequest {
       this.options.sslCreds ??= grpc.credentials.createInsecure();
     }
 
-    this.auth = new GoogleAuth(this.options);
+    const authOptions = {...this.options};
+    // Remove universeDomain before constructing GoogleAuth; otherwise GoogleAuth
+    // copies it into clientOptions and getUniverseDomain() returns the client's
+    // own configured value instead of the credential's.
+    delete authOptions.universeDomain;
+    this.auth = new GoogleAuth(authOptions);
   }
 
   /**
